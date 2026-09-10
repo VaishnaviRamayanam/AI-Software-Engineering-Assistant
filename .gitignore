@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Environment variables
+.env
+
+# Node
+node_modules/
+dist/
+
+# macOS
+.DS_Store
+
+# Generated files
+*.pdf
