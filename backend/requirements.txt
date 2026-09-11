@@ -5,6 +5,7 @@ psycopg[binary]
 python-dotenv
 pydantic
 pwdlib[argon2]
+python-multipart
 
 langchain
 langchain-google-genai
@@ -12,3 +13,4 @@ langchain-postgres
 
 pgvector
 sentence-transformers
+PyJWT
