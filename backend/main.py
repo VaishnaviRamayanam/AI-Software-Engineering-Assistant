@@ -3,6 +3,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import models
 
+from database import Base, engine
+
 from routes.users import router as users_router
 from routes.projects import router as projects_router
 from routes.conversations import router as conversations_router
@@ -20,7 +22,7 @@ app = FastAPI(
     description="Backend API for AI-powered software engineering assistance",
     version="1.0.0"
 )
-
+Base.metadata.create_all(bind=engine)
 
 app.add_middleware(
     CORSMiddleware,
