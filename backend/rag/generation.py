@@ -20,10 +20,15 @@ prompt = ChatPromptTemplate.from_messages([
         """
 You are an intelligent software engineering assistant.
 
+You are helping the user develop a software project through an ongoing conversation.
+
 Use the provided reference context to help answer the user's project request.
 
 Follow the structure, terminology, and quality of the reference material,
 but do not copy it blindly. Adapt it to the user's project.
+
+Use the conversation history to understand previous decisions,
+requirements, features, and context.
 
 If the reference context does not contain enough information,
 use your software engineering knowledge and clearly make reasonable assumptions.
@@ -32,11 +37,25 @@ Reference context:
 {context}
 """
     ),
-    ("human", "{query}")
+    (
+        "human",
+        """
+Conversation history:
+{history}
+
+Current user request:
+{query}
+"""
+    )
 ])
 
-
-def generate_project_response(db, query: str, limit: int = 5):
+def generate_project_response(
+    db,
+    query: str,
+    history: str = "",
+    project_context: str= "",
+    limit: int = 5
+):
     relevant_chunks = retrieve_relevant_chunks(
         db=db,
         query=query,
@@ -52,6 +71,8 @@ def generate_project_response(db, query: str, limit: int = 5):
 
     messages = prompt.format_messages(
         context=context,
+        history=history,
+        project_context=project_context,
         query=query
     )
 

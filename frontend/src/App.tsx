@@ -7,7 +7,32 @@ type Project = {
   description: string | null
   status: string
 }
-
+type Message = {
+  id: number
+  conversation_id: number
+  role: "user" | "assistant"
+  content: string
+  created_at: string
+}
+type Document = {
+  id: number
+  project_id: number
+  document_type: string
+  content: string
+  version: number
+  created_at: string
+  updated_at: string
+}
+type UserStory = {
+  id: number
+  project_id: number
+  title: string
+  description: string | null
+  acceptance_criteria: string | null
+  priority: string
+  story_points: number | null
+  created_at: string
+}
 function App() {
   const [isSignup, setIsSignup] = useState(false)
   const [isLoggedIn, setIsLoggedIn] = useState(
@@ -17,23 +42,39 @@ function App() {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-
+  const [documents, setDocuments] = useState<Document[]>([])
+  const [selectedDocument, setSelectedDocument] = useState<Document | null>(null)
+  const [isLoadingDocuments, setIsLoadingDocuments] = useState(false)
+  const [isGeneratingDocument, setIsGeneratingDocument] = useState(false)
+  const [showDocuments, setShowDocuments] = useState(false)
   const [isLoadingProjects, setIsLoadingProjects] = useState(false)
   const [projects, setProjects] = useState<Project[]>([])
   const [showCreateProject, setShowCreateProject] = useState(false)
   const [selectedProject, setSelectedProject] = useState<Project | null>(null)
   const [showEditProject, setShowEditProject] = useState(false)
-const [editProjectName, setEditProjectName] = useState("")
-const [editProjectDescription, setEditProjectDescription] = useState("")
-const [editProjectStatus, setEditProjectStatus] = useState("")
+  const [conversationId, setConversationId] = useState<number | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [messageInput, setMessageInput] = useState("")
+  const [isLoadingChat, setIsLoadingChat] = useState(false)
+  const [isSendingMessage, setIsSendingMessage] = useState(false)
+  const [showChat, setShowChat] = useState(false)
+  const [editProjectName, setEditProjectName] = useState("")
+  const [editProjectDescription, setEditProjectDescription] = useState("")
+  const [editProjectStatus, setEditProjectStatus] = useState("")
   const [projectName, setProjectName] = useState("")
   const [projectDescription, setProjectDescription] = useState("")
 
+  const [userStories, setUserStories] = useState<UserStory[]>([])
+  const [selectedUserStory, setSelectedUserStory] = useState<UserStory | null>(null)
+  const [isLoadingUserStories, setIsLoadingUserStories] = useState(false)
+  const [isGeneratingUserStories, setIsGeneratingUserStories] = useState(false)
+  const [showUserStories, setShowUserStories] = useState(false)
+
   useEffect(() => {
-  if (isLoggedIn) {
-    loadProjects()
-  }
-}, [isLoggedIn])
+    if (isLoggedIn) {
+      loadProjects()
+    }
+  }, [isLoggedIn])
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -64,7 +105,7 @@ const [editProjectStatus, setEditProjectStatus] = useState("")
       setEmail("")
       setPassword("")
 
-await loadProjects()
+      await loadProjects()
     } catch (error) {
       console.error(error)
       alert("Could not connect to backend")
@@ -110,45 +151,39 @@ await loadProjects()
   }
 
   const loadProjects = async () => {
-  const token = localStorage.getItem("access_token")
+    const token = localStorage.getItem("access_token")
 
-  if (!token) {
-    return
-  }
-
-  setIsLoadingProjects(true)
-
-  try {
-    const response = await fetch(
-      "http://127.0.0.1:8000/projects/",
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      }
-    )
-
-    const data = await response.json()
-
-    if (!response.ok) {
-      alert(data.detail || "Could not load projects")
+    if (!token) {
       return
     }
 
-    setProjects(data)
-  } catch (error) {
-    console.error(error)
-    alert("Could not connect to backend")
-  } finally {
-    setIsLoadingProjects(false)
-  }
-}
+    setIsLoadingProjects(true)
 
-useEffect(() => {
-  if (isLoggedIn) {
-    loadProjects()
+    try {
+      const response = await fetch(
+        "http://127.0.0.1:8000/projects/",
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        alert(data.detail || "Could not load projects")
+        return
+      }
+
+      setProjects(data)
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+    } finally {
+      setIsLoadingProjects(false)
+    }
   }
-}, [isLoggedIn])
 
   const handleCreateProject = async (
     e: React.FormEvent<HTMLFormElement>
@@ -200,114 +235,566 @@ useEffect(() => {
       alert("Could not connect to backend")
     }
   }
+
   const handleUpdateProject = async (
-  e: React.FormEvent<HTMLFormElement>
-) => {
-  e.preventDefault()
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
+    e.preventDefault()
 
-  if (!selectedProject) {
-    return
-  }
-
-  const token = localStorage.getItem("access_token")
-
-  if (!token) {
-    alert("Please login first")
-    return
-  }
-
-  try {
-    const response = await fetch(
-      `http://127.0.0.1:8000/projects/${selectedProject.id}`,
-      {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          project_name: editProjectName,
-          description: editProjectDescription,
-          status: editProjectStatus,
-        }),
-      }
-    )
-
-    const data = await response.json()
-
-    if (!response.ok) {
-      alert(data.detail || "Could not update project")
+    if (!selectedProject) {
       return
     }
 
-    setSelectedProject(data)
+    const token = localStorage.getItem("access_token")
 
-    setProjects((previousProjects) =>
-      previousProjects.map((project) =>
-        project.id === data.id ? data : project
-      )
-    )
-
-    setShowEditProject(false)
-
-    alert("Project updated successfully!")
-  } catch (error) {
-    console.error(error)
-    alert("Could not connect to backend")
-  }
-}
-const handleDeleteProject = async () => {
-  if (!selectedProject) {
-    return
-  }
-
-  const confirmed = window.confirm(
-    `Are you sure you want to delete "${selectedProject.project_name}"?`
-  )
-
-  if (!confirmed) {
-    return
-  }
-
-  const token = localStorage.getItem("access_token")
-
-  if (!token) {
-    alert("Please login first")
-    return
-  }
-
-  try {
-    const response = await fetch(
-      `http://127.0.0.1:8000/projects/${selectedProject.id}`,
-      {
-        method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      }
-    )
-
-    const data = await response.json()
-
-    if (!response.ok) {
-      alert(data.detail || "Could not delete project")
+    if (!token) {
+      alert("Please login first")
       return
     }
 
-    setProjects((previousProjects) =>
-      previousProjects.filter(
-        (project) => project.id !== selectedProject.id
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/projects/${selectedProject.id}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            project_name: editProjectName,
+            description: editProjectDescription,
+            status: editProjectStatus,
+          }),
+        }
       )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        alert(data.detail || "Could not update project")
+        return
+      }
+
+      setSelectedProject(data)
+
+      setProjects((previousProjects) =>
+        previousProjects.map((project) =>
+          project.id === data.id ? data : project
+        )
+      )
+
+      setShowEditProject(false)
+
+      alert("Project updated successfully!")
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+    }
+  }
+
+  const handleDeleteProject = async () => {
+    if (!selectedProject) {
+      return
+    }
+
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${selectedProject.project_name}"?`
     )
 
-    setSelectedProject(null)
+    if (!confirmed) {
+      return
+    }
 
-    alert(data.message || "Project deleted successfully!")
-  } catch (error) {
-    console.error(error)
-    alert("Could not connect to backend")
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      alert("Please login first")
+      return
+    }
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/projects/${selectedProject.id}`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        alert(data.detail || "Could not delete project")
+        return
+      }
+
+      setProjects((previousProjects) =>
+        previousProjects.filter(
+          (project) => project.id !== selectedProject.id
+        )
+      )
+
+      setSelectedProject(null)
+
+      alert(data.message || "Project deleted successfully!")
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+    }
   }
-}
+
+  const handleOpenDocuments = async () => {
+    if (!selectedProject) {
+      return
+    }
+
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      alert("Please login first")
+      return
+    }
+
+    setShowDocuments(true)
+    setIsLoadingDocuments(true)
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/projects/${selectedProject.id}/documents`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        alert(data.detail || "Could not load documents")
+        return
+      }
+
+      setDocuments(data)
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+    } finally {
+      setIsLoadingDocuments(false)
+    }
+  }
+
+  const loadDocuments = async () => {
+    if (!selectedProject) {
+      return
+    }
+
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      return
+    }
+
+    setIsLoadingDocuments(true)
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/projects/${selectedProject.id}/documents`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        alert(data.detail || "Could not load documents")
+        return
+      }
+
+      setDocuments(data)
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+    } finally {
+      setIsLoadingDocuments(false)
+    }
+  }
+
+  const generateDocument = async (
+    endpoint: string,
+    documentType: string
+  ) => {
+    if (!selectedProject) {
+      return
+    }
+
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      alert("Please login first")
+      return
+    }
+
+    setIsGeneratingDocument(true)
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/projects/${selectedProject.id}/${endpoint}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        alert(data.detail || `Could not generate ${documentType}`)
+        return
+      }
+
+      // Refresh the document list
+      await loadDocuments()
+
+      // Display the newly generated document
+      if (data && typeof data === "object" && "id" in data) {
+        setSelectedDocument(data as Document)
+      } else {
+        // Fallback: find the latest document of this type
+        const latest = documents.find(
+          (doc) => doc.document_type === documentType
+        )
+        if (latest) {
+          setSelectedDocument(latest)
+        }
+      }
+
+      alert(`${documentType} generated successfully!`)
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+    } finally {
+      setIsGeneratingDocument(false)
+    }
+  }
+
+  const loadUserStories = async () => {
+    if (!selectedProject) {
+      return
+    }
+
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      return
+    }
+
+    setIsLoadingUserStories(true)
+
+    try {
+      const response = await fetch(
+        "http://127.0.0.1:8000/user-stories/",
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        alert(data.detail || "Could not load user stories")
+        return
+      }
+
+      let allStories: UserStory[] = []
+
+      if (Array.isArray(data)) {
+        allStories = data
+      } else if (data && Array.isArray(data.user_stories)) {
+        allStories = data.user_stories
+      } else {
+        allStories = []
+      }
+
+      // Filter so only stories for the selected project are shown
+      const filteredStories = allStories.filter(
+        (story) => story.project_id === selectedProject.id
+      )
+
+      setUserStories(filteredStories)
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+    } finally {
+      setIsLoadingUserStories(false)
+    }
+  }
+
+  const handleOpenUserStories = async () => {
+    if (!selectedProject) {
+      return
+    }
+
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      alert("Please login first")
+      return
+    }
+
+    setShowUserStories(true)
+    setSelectedUserStory(null)
+    await loadUserStories()
+  }
+
+  const generateUserStories = async () => {
+    if (!selectedProject) {
+      return
+    }
+
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      alert("Please login first")
+      return
+    }
+
+    setIsGeneratingUserStories(true)
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/projects/${selectedProject.id}/user-stories/generate`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        alert(data.detail || "Could not generate user stories")
+        return
+      }
+
+      // Refresh the user stories list from the global endpoint
+      await loadUserStories()
+
+      // Try to display a newly generated story from the POST response
+      let generatedStory: UserStory | null = null
+
+      if (Array.isArray(data) && data.length > 0) {
+        generatedStory = data[0] as UserStory
+      } else if (
+        data &&
+        Array.isArray(data.user_stories) &&
+        data.user_stories.length > 0
+      ) {
+        generatedStory = data.user_stories[0] as UserStory
+      } else if (data && typeof data === "object" && "id" in data) {
+        generatedStory = data as UserStory
+      }
+
+      if (
+        generatedStory &&
+        generatedStory.project_id === selectedProject.id
+      ) {
+        setSelectedUserStory(generatedStory)
+      }
+
+      alert("User Stories generated successfully!")
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+    } finally {
+      setIsGeneratingUserStories(false)
+    }
+  }
+
+  const handleOpenChat = async () => {
+    if (!selectedProject) {
+      return
+    }
+
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      alert("Please login first")
+      return
+    }
+
+    setShowChat(true)
+    setIsLoadingChat(true)
+
+    try {
+      // 1. Fetch the project's conversations
+      const conversationsResponse = await fetch(
+        `http://127.0.0.1:8000/projects/${selectedProject.id}/conversations`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const conversationsData = await conversationsResponse.json()
+
+      if (!conversationsResponse.ok) {
+        alert(conversationsData.detail || "Could not load conversation")
+        return
+      }
+
+      let activeConversationId: number | null = null
+
+      if (Array.isArray(conversationsData) && conversationsData.length > 0) {
+        // 2. Select the most recently updated conversation
+        const mostRecentConversation = conversationsData.reduce(
+          (latest, current) => {
+            const latestTime = new Date(
+              latest.updated_at || latest.created_at
+            ).getTime()
+            const currentTime = new Date(
+              current.updated_at || current.created_at
+            ).getTime()
+            return currentTime > latestTime ? current : latest
+          }
+        )
+
+        activeConversationId = mostRecentConversation.id
+      } else {
+        // 3. No conversations exist — create a new one
+        const createResponse = await fetch(
+          `http://127.0.0.1:8000/projects/${selectedProject.id}/conversations`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({}),
+          }
+        )
+
+        const createData = await createResponse.json()
+
+        if (!createResponse.ok) {
+          alert(createData.detail || "Could not load conversation")
+          return
+        }
+
+        activeConversationId = createData.id
+      }
+
+      if (!activeConversationId) {
+        alert("Could not load conversation")
+        return
+      }
+
+      setConversationId(activeConversationId)
+
+      // 4. Fetch the messages for that conversation
+      const messagesResponse = await fetch(
+        `http://127.0.0.1:8000/projects/conversations/${activeConversationId}/messages`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const messagesData = await messagesResponse.json()
+
+      if (!messagesResponse.ok) {
+        alert(messagesData.detail || "Could not load conversation")
+        return
+      }
+
+      setMessages(messagesData || [])
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+    } finally {
+      setIsLoadingChat(false)
+    }
+  }
+
+  const handleSendMessage = async () => {
+    if (!messageInput.trim() || !conversationId || isSendingMessage) {
+      return
+    }
+
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      alert("Please login first")
+      return
+    }
+
+    const content = messageInput.trim()
+
+    setIsSendingMessage(true)
+    setMessageInput("")
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/projects/conversations/${conversationId}/messages`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            role: "user",
+            content: content,
+          }),
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        alert(data.detail || "Could not send message")
+        setMessageInput(content)
+        return
+      }
+
+      const userMessage: Message = {
+        id: Date.now(),
+        conversation_id: conversationId,
+        role: "user",
+        content: content,
+        created_at: new Date().toISOString(),
+      }
+
+      setMessages((previousMessages) => [
+        ...previousMessages,
+        userMessage,
+        data,
+      ])
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+      setMessageInput(content)
+    } finally {
+      setIsSendingMessage(false)
+    }
+  }
+
   const handleLogout = () => {
     localStorage.removeItem("access_token")
     setIsLoggedIn(false)
@@ -316,195 +803,698 @@ const handleDeleteProject = async () => {
 
   if (isLoggedIn) {
     if (selectedProject) {
-  return (
-    <div className="min-h-screen bg-gray-100">
+      return (
+        <div className="min-h-screen bg-gray-100">
 
-      <header className="bg-white border-b">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
+          <header className="bg-white border-b">
+            <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
 
-          <h1 className="text-xl font-bold text-gray-900">
-            AI Software Engineering Assistant
-          </h1>
+              <h1 className="text-xl font-bold text-gray-900">
+                AI Software Engineering Assistant
+              </h1>
 
-          <button
-            onClick={() => setSelectedProject(null)}
-            className="text-blue-600 font-semibold hover:underline"
-          >
-            ← Back to Dashboard
-          </button>
+              <button
+                onClick={() => setSelectedProject(null)}
+                className="text-blue-600 font-semibold hover:underline"
+              >
+                ← Back to Dashboard
+              </button>
+
+            </div>
+          </header>
+
+          <main className="max-w-7xl mx-auto px-6 py-10">
+
+            <div className="bg-white rounded-xl shadow-sm p-8">
+
+              <div className="flex justify-between items-start">
+
+                <div>
+                  <h2 className="text-3xl font-bold text-gray-900">
+                    {selectedProject.project_name}
+                  </h2>
+
+                  <p className="text-gray-500 mt-2">
+                    {selectedProject.description ||
+                      "No description provided."}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3">
+
+                  <span className="text-sm bg-green-100 text-green-700 px-3 py-1 rounded-full">
+                    {selectedProject.status}
+                  </span>
+
+                  <button
+                    onClick={() => {
+                      setEditProjectName(selectedProject.project_name)
+                      setEditProjectDescription(
+                        selectedProject.description || ""
+                      )
+                      setEditProjectStatus(selectedProject.status)
+                      setShowEditProject(true)
+                    }}
+                    className="px-4 py-2 border border-gray-300 rounded-lg font-semibold text-gray-700 hover:bg-gray-50"
+                  >
+                    Edit Project
+                  </button>
+                  <button
+                    onClick={handleDeleteProject}
+                    className="px-4 py-2 border border-red-300 rounded-lg font-semibold text-red-600 hover:bg-red-50"
+                  >
+                    Delete Project
+                  </button>
+
+                </div>
+
+              </div>
+              {showEditProject && (
+                <div className="border border-gray-200 rounded-xl p-6 mt-6">
+
+                  <h3 className="text-xl font-bold text-gray-900 mb-5">
+                    Edit Project
+                  </h3>
+
+                  <form
+                    onSubmit={handleUpdateProject}
+                    className="space-y-4"
+                  >
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        Project Name
+                      </label>
+
+                      <input
+                        type="text"
+                        value={editProjectName}
+                        onChange={(e) =>
+                          setEditProjectName(e.target.value)
+                        }
+                        required
+                        className="w-full px-4 py-3 border border-gray-300 rounded-lg"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        Description
+                      </label>
+
+                      <textarea
+                        value={editProjectDescription}
+                        onChange={(e) =>
+                          setEditProjectDescription(e.target.value)
+                        }
+                        rows={4}
+                        className="w-full px-4 py-3 border border-gray-300 rounded-lg"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        Status
+                      </label>
+
+                      <select
+                        value={editProjectStatus}
+                        onChange={(e) =>
+                          setEditProjectStatus(e.target.value)
+                        }
+                        className="w-full px-4 py-3 border border-gray-300 rounded-lg"
+                      >
+                        <option value="active">Active</option>
+                        <option value="completed">Completed</option>
+                        <option value="archived">Archived</option>
+                      </select>
+                    </div>
+
+                    <div className="flex gap-3">
+
+                      <button
+                        type="submit"
+                        className="bg-blue-600 text-white px-5 py-2.5 rounded-lg font-semibold hover:bg-blue-700"
+                      >
+                        Save Changes
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowEditProject(false)}
+                        className="px-5 py-2.5 rounded-lg border border-gray-300 font-semibold text-gray-700 hover:bg-gray-50"
+                      >
+                        Cancel
+                      </button>
+
+                    </div>
+
+                  </form>
+
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-8">
+
+                <button
+                  type="button"
+                  onClick={handleOpenChat}
+                  className="border rounded-xl p-5 text-left hover:shadow-md transition"
+                >
+                  <h3 className="font-bold text-gray-900">
+                    AI Assistant
+                  </h3>
+
+                  <p className="text-sm text-gray-500 mt-2">
+                    Generate software engineering artifacts with AI.
+                  </p>
+
+                  <p className="text-blue-600 font-semibold text-sm mt-4">
+                    Open Assistant →
+                  </p>
+                </button>
+
+                <button
+                  onClick={handleOpenDocuments}
+                  className="border rounded-xl p-5 text-left hover:bg-gray-50 transition"
+                >
+                  <h3 className="font-bold text-gray-900">
+                    Documents
+                  </h3>
+
+                  <p className="text-sm text-gray-500 mt-2">
+                    Generate and manage project documents.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenUserStories}
+                  className="border rounded-xl p-5 text-left hover:shadow-md transition"
+                >
+                  <h3 className="font-bold text-gray-900">
+                    User Stories
+                  </h3>
+
+                  <p className="text-sm text-gray-500 mt-2">
+                    Generate and manage Agile user stories.
+                  </p>
+
+                  <p className="text-blue-600 font-semibold text-sm mt-4">
+                    Open User Stories →
+                  </p>
+                </button>
+
+              </div>
+
+              {showChat && (
+                <div className="mt-8 bg-white border border-gray-200 rounded-xl overflow-hidden">
+
+                  {/* Chat Header */}
+                  <div className="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
+
+                    <div>
+                      <h3 className="text-xl font-bold text-gray-900">
+                        AI Assistant
+                      </h3>
+
+                      <p className="text-sm text-gray-500 mt-1">
+                        {selectedProject?.project_name}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowChat(false)}
+                      className="text-gray-600 font-semibold hover:underline"
+                    >
+                      Close
+                    </button>
+
+                  </div>
+
+                  {/* Messages */}
+                  <div className="h-[450px] overflow-y-auto p-6 space-y-4">
+
+                    {isLoadingChat ? (
+                      <div className="text-center py-10">
+                        <p className="text-gray-500">
+                          Loading conversation...
+                        </p>
+                      </div>
+                    ) : messages.length === 0 ? (
+                      <div className="text-center py-10">
+                        <p className="text-gray-500">
+                          Start a conversation about your project.
+                        </p>
+                      </div>
+                    ) : (
+                      messages.map((message) => (
+                        <div
+                          key={message.id}
+                          className={`flex ${
+                            message.role === "user"
+                              ? "justify-end"
+                              : "justify-start"
+                          }`}
+                        >
+                          <div
+                            className={`max-w-[75%] px-4 py-3 rounded-xl ${
+                              message.role === "user"
+                                ? "bg-blue-600 text-white"
+                                : "bg-gray-100 text-gray-900"
+                            }`}
+                          >
+
+                            <p className="text-xs font-semibold mb-1">
+                              {message.role === "user"
+                                ? "You"
+                                : "AI Assistant"}
+                            </p>
+
+                            <p className="text-sm whitespace-pre-wrap">
+                              {message.content}
+                            </p>
+
+                          </div>
+                        </div>
+                      ))
+                    )}
+
+                    {isSendingMessage && (
+                      <div className="flex justify-start">
+                        <div className="bg-gray-100 px-4 py-3 rounded-xl text-sm text-gray-500">
+                          AI Assistant is thinking...
+                        </div>
+                      </div>
+                    )}
+
+                  </div>
+
+                  {/* Input */}
+                  <div className="border-t p-4">
+
+                    <div className="flex gap-3">
+
+                      <textarea
+                        value={messageInput}
+                        onChange={(e) => setMessageInput(e.target.value)}
+                        placeholder="Ask something about your project..."
+                        rows={2}
+                        disabled={isSendingMessage || isLoadingChat}
+                        className="flex-1 px-4 py-3 border border-gray-300 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={handleSendMessage}
+                        disabled={
+                          isSendingMessage ||
+                          isLoadingChat ||
+                          !messageInput.trim() ||
+                          !conversationId
+                        }
+                        className="bg-blue-600 text-white px-5 py-3 rounded-lg font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {isSendingMessage ? "Sending..." : "Send"}
+                      </button>
+
+                    </div>
+
+                    <p className="text-xs text-gray-400 mt-2">
+                      Enter your request and click Send.
+                    </p>
+
+                  </div>
+
+                </div>
+              )}
+
+              {showDocuments && (
+                <div className="mt-8 bg-white border border-gray-200 rounded-xl overflow-hidden">
+
+                  <div className="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
+                    <h3 className="text-xl font-bold text-gray-900">
+                      Documents
+                    </h3>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowDocuments(false)}
+                      className="text-gray-600 font-semibold hover:underline"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div className="p-6">
+
+                    {/* Generate Document Buttons */}
+                    <div className="mb-6">
+                      <h4 className="text-sm font-semibold text-gray-700 mb-3">
+                        Generate Document
+                      </h4>
+
+                      <div className="flex flex-wrap gap-2">
+
+                        <button
+                          type="button"
+                          onClick={() => generateDocument("generate-srs", "SRS")}
+                          disabled={isGeneratingDocument}
+                          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingDocument ? "Generating..." : "SRS"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => generateDocument("generate-architecture", "Architecture")}
+                          disabled={isGeneratingDocument}
+                          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingDocument ? "Generating..." : "Architecture"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => generateDocument("generate-database-design", "Database Design")}
+                          disabled={isGeneratingDocument}
+                          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingDocument ? "Generating..." : "Database Design"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => generateDocument("generate-api-specification", "API Specification")}
+                          disabled={isGeneratingDocument}
+                          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingDocument ? "Generating..." : "API Specification"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => generateDocument("generate-ui-requirements", "UI Requirements")}
+                          disabled={isGeneratingDocument}
+                          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingDocument ? "Generating..." : "UI Requirements"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => generateDocument("generate-test-cases", "Test Cases")}
+                          disabled={isGeneratingDocument}
+                          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingDocument ? "Generating..." : "Test Cases"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => generateDocument("generate-risk-analysis", "Risk Analysis")}
+                          disabled={isGeneratingDocument}
+                          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingDocument ? "Generating..." : "Risk Analysis"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => generateDocument("generate-future-enhancements", "Future Enhancements")}
+                          disabled={isGeneratingDocument}
+                          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingDocument ? "Generating..." : "Future Enhancements"}
+                        </button>
+
+                      </div>
+
+                      {isGeneratingDocument && (
+                        <p className="text-sm text-blue-600 mt-3">
+                          Generating document, please wait...
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Document List */}
+                    {isLoadingDocuments ? (
+                      <p className="text-gray-500 text-center py-10">
+                        Loading documents...
+                      </p>
+                    ) : documents.length === 0 ? (
+                      <p className="text-gray-500 text-center py-10">
+                        No documents yet. Generate one using the buttons above.
+                      </p>
+                    ) : (
+                      <div className="space-y-4">
+                        {documents.map((doc) => (
+                          <div
+                            key={doc.id}
+                            className="border border-gray-200 rounded-lg p-4"
+                          >
+                            <div className="flex justify-between items-center mb-2">
+                              <h4 className="font-semibold text-gray-900">
+                                {doc.document_type}
+                              </h4>
+                              <div className="flex items-center gap-3">
+                                <span className="text-xs text-gray-500">
+                                  v{doc.version}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedDocument(doc)}
+                                  className="text-blue-600 text-xs font-semibold hover:underline"
+                                >
+                                  View
+                                </button>
+                              </div>
+                            </div>
+                            <p className="text-sm text-gray-700 whitespace-pre-wrap">
+                              {doc.content}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Selected Document Viewer */}
+                    {selectedDocument && (
+                      <div className="mt-6 border-t pt-6">
+                        <div className="flex justify-between items-center mb-3">
+                          <h4 className="text-lg font-bold text-gray-900">
+                            {selectedDocument.document_type}{" "}
+                            <span className="text-sm text-gray-500 font-normal">
+                              (v{selectedDocument.version})
+                            </span>
+                          </h4>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDocument(null)}
+                            className="text-gray-600 text-sm font-semibold hover:underline"
+                          >
+                            Close
+                          </button>
+                        </div>
+                        <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 max-h-[400px] overflow-y-auto">
+                          <p className="text-sm text-gray-800 whitespace-pre-wrap">
+                            {selectedDocument.content}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                  </div>
+
+                </div>
+              )}
+
+              {showUserStories && (
+                <div className="mt-8 bg-white border border-gray-200 rounded-xl overflow-hidden">
+
+                  <div className="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
+                    <h3 className="text-xl font-bold text-gray-900">
+                      User Stories
+                    </h3>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowUserStories(false)}
+                      className="text-gray-600 font-semibold hover:underline"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div className="p-6">
+
+                    {/* Generate User Stories Button */}
+                    <div className="mb-6 flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={generateUserStories}
+                        disabled={isGeneratingUserStories}
+                        className="bg-blue-600 text-white px-5 py-2.5 rounded-lg font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {isGeneratingUserStories
+                          ? "Generating User Stories..."
+                          : "Generate User Stories"}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={loadUserStories}
+                        disabled={isLoadingUserStories}
+                        className="text-blue-600 font-semibold hover:underline disabled:opacity-50"
+                      >
+                        Refresh
+                      </button>
+                    </div>
+
+                    {/* User Story List */}
+                    {isLoadingUserStories ? (
+                      <p className="text-gray-500 text-center py-10">
+                        Loading User Stories...
+                      </p>
+                    ) : userStories.length === 0 ? (
+                      <div className="text-center py-10">
+                        <p className="text-gray-500 mb-4">
+                          No user stories have been generated for this project yet.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={generateUserStories}
+                          disabled={isGeneratingUserStories}
+                          className="bg-blue-600 text-white px-5 py-2.5 rounded-lg font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isGeneratingUserStories
+                            ? "Generating User Stories..."
+                            : "Generate User Stories"}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {userStories.map((story) => (
+                          <div
+                            key={story.id}
+                            className="border border-gray-200 rounded-lg p-4 hover:shadow-md transition cursor-pointer"
+                            onClick={() => setSelectedUserStory(story)}
+                          >
+                            <div className="flex justify-between items-start gap-3 mb-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded">
+                                  #{story.id}
+                                </span>
+                                <h4 className="font-semibold text-gray-900">
+                                  {story.title}
+                                </h4>
+                              </div>
+                              <span className="text-xs bg-green-100 text-green-700 px-2.5 py-1 rounded-full whitespace-nowrap">
+                                {story.priority}
+                              </span>
+                            </div>
+
+                            <p className="text-sm text-gray-600 line-clamp-3">
+                              {story.description || "No description provided."}
+                            </p>
+
+                            <div className="mt-3 flex items-center justify-between">
+                              <span className="text-xs text-gray-500">
+                                Story Points: {story.story_points ?? "—"}
+                              </span>
+                              <span className="text-blue-600 text-xs font-semibold">
+                                View Details →
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Selected User Story Viewer */}
+                    {selectedUserStory && (
+                      <div className="mt-6 border-t pt-6">
+                        <div className="flex justify-between items-center mb-4">
+                          <h4 className="text-lg font-bold text-gray-900">
+                            {selectedUserStory.title}
+                          </h4>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedUserStory(null)}
+                            className="text-gray-600 text-sm font-semibold hover:underline"
+                          >
+                            Close
+                          </button>
+                        </div>
+
+                        <div className="bg-gray-50 border border-gray-200 rounded-lg p-5 space-y-4 max-h-[500px] overflow-y-auto">
+
+                          <div>
+                            <h5 className="text-xs font-semibold text-gray-500 uppercase mb-1">
+                              Description
+                            </h5>
+                            <p className="text-sm text-gray-800 whitespace-pre-wrap">
+                              {selectedUserStory.description ||
+                                "No description provided."}
+                            </p>
+                          </div>
+
+                          <div>
+                            <h5 className="text-xs font-semibold text-gray-500 uppercase mb-1">
+                              Acceptance Criteria
+                            </h5>
+                            <p className="text-sm text-gray-800 whitespace-pre-wrap">
+                              {selectedUserStory.acceptance_criteria ||
+                                "No acceptance criteria provided."}
+                            </p>
+                          </div>
+
+                          <div className="flex gap-8">
+                            <div>
+                              <h5 className="text-xs font-semibold text-gray-500 uppercase mb-1">
+                                Priority
+                              </h5>
+                              <p className="text-sm text-gray-800">
+                                {selectedUserStory.priority}
+                              </p>
+                            </div>
+
+                            <div>
+                              <h5 className="text-xs font-semibold text-gray-500 uppercase mb-1">
+                                Story Points
+                              </h5>
+                              <p className="text-sm text-gray-800">
+                                {selectedUserStory.story_points ?? "—"}
+                              </p>
+                            </div>
+
+                            <div>
+                              <h5 className="text-xs font-semibold text-gray-500 uppercase mb-1">
+                                Story ID
+                              </h5>
+                              <p className="text-sm text-gray-800">
+                                #{selectedUserStory.id}
+                              </p>
+                            </div>
+                          </div>
+
+                        </div>
+                      </div>
+                    )}
+
+                  </div>
+
+                </div>
+              )}
+
+            </div>
+
+          </main>
 
         </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto px-6 py-10">
-
-        <div className="bg-white rounded-xl shadow-sm p-8">
-
-          <div className="flex justify-between items-start">
-
-  <div>
-    <h2 className="text-3xl font-bold text-gray-900">
-      {selectedProject.project_name}
-    </h2>
-
-    <p className="text-gray-500 mt-2">
-      {selectedProject.description ||
-        "No description provided."}
-    </p>
-  </div>
-
-  <div className="flex items-center gap-3">
-
-    <span className="text-sm bg-green-100 text-green-700 px-3 py-1 rounded-full">
-      {selectedProject.status}
-    </span>
-
-    <button
-      onClick={() => {
-        setEditProjectName(selectedProject.project_name)
-        setEditProjectDescription(
-          selectedProject.description || ""
-        )
-        setEditProjectStatus(selectedProject.status)
-        setShowEditProject(true)
-      }}
-      className="px-4 py-2 border border-gray-300 rounded-lg font-semibold text-gray-700 hover:bg-gray-50"
-    >
-      Edit Project
-    </button>
-    <button
-  onClick={handleDeleteProject}
-  className="px-4 py-2 border border-red-300 rounded-lg font-semibold text-red-600 hover:bg-red-50"
->
-  Delete Project
-</button>
-
-  </div>
-
-</div>
-{showEditProject && (
-  <div className="border border-gray-200 rounded-xl p-6 mt-6">
-
-    <h3 className="text-xl font-bold text-gray-900 mb-5">
-      Edit Project
-    </h3>
-
-    <form
-      onSubmit={handleUpdateProject}
-      className="space-y-4"
-    >
-
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          Project Name
-        </label>
-
-        <input
-          type="text"
-          value={editProjectName}
-          onChange={(e) =>
-            setEditProjectName(e.target.value)
-          }
-          required
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-        />
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          Description
-        </label>
-
-        <textarea
-          value={editProjectDescription}
-          onChange={(e) =>
-            setEditProjectDescription(e.target.value)
-          }
-          rows={4}
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-        />
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          Status
-        </label>
-
-        <select
-          value={editProjectStatus}
-          onChange={(e) =>
-            setEditProjectStatus(e.target.value)
-          }
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-        >
-          <option value="active">Active</option>
-          <option value="completed">Completed</option>
-          <option value="archived">Archived</option>
-        </select>
-      </div>
-
-      <div className="flex gap-3">
-
-        <button
-          type="submit"
-          className="bg-blue-600 text-white px-5 py-2.5 rounded-lg font-semibold hover:bg-blue-700"
-        >
-          Save Changes
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowEditProject(false)}
-          className="px-5 py-2.5 rounded-lg border border-gray-300 font-semibold text-gray-700 hover:bg-gray-50"
-        >
-          Cancel
-        </button>
-
-      </div>
-
-    </form>
-
-  </div>
-)}
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-8">
-
-            <div className="border rounded-xl p-5">
-              <h3 className="font-bold text-gray-900">
-                AI Assistant
-              </h3>
-              <p className="text-sm text-gray-500 mt-2">
-                Generate software engineering artifacts with AI.
-              </p>
-            </div>
-
-            <div className="border rounded-xl p-5">
-              <h3 className="font-bold text-gray-900">
-                Documents
-              </h3>
-              <p className="text-sm text-gray-500 mt-2">
-                Manage project documentation.
-              </p>
-            </div>
-
-            <div className="border rounded-xl p-5">
-              <h3 className="font-bold text-gray-900">
-                Agile Planning
-              </h3>
-              <p className="text-sm text-gray-500 mt-2">
-                Manage user stories, backlog and sprints.
-              </p>
-            </div>
-
-          </div>
-
-        </div>
-
-      </main>
-
-    </div>
-  )
-}
+      )
+    }
     return (
       <div className="min-h-screen bg-gray-100">
 
@@ -641,25 +1631,25 @@ const handleDeleteProject = async () => {
             </div>
 
             {isLoadingProjects ? (
-  <div className="text-center py-12">
-    <p className="text-gray-500">
-      Loading your projects...
-    </p>
-  </div>
-) : projects.length === 0 ? (
-  <div className="text-center py-12">
-    <p className="text-gray-500 mb-4">
-      You don't have any projects yet.
-    </p>
+              <div className="text-center py-12">
+                <p className="text-gray-500">
+                  Loading your projects...
+                </p>
+              </div>
+            ) : projects.length === 0 ? (
+              <div className="text-center py-12">
+                <p className="text-gray-500 mb-4">
+                  You don't have any projects yet.
+                </p>
 
-    <button
-      onClick={() => setShowCreateProject(true)}
-      className="bg-blue-600 text-white px-5 py-2.5 rounded-lg font-semibold hover:bg-blue-700"
-    >
-      + Create Your First Project
-    </button>
-  </div>
-) : (
+                <button
+                  onClick={() => setShowCreateProject(true)}
+                  className="bg-blue-600 text-white px-5 py-2.5 rounded-lg font-semibold hover:bg-blue-700"
+                >
+                  + Create Your First Project
+                </button>
+              </div>
+            ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
 
                 {projects.map((project) => (
