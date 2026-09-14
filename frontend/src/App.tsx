@@ -359,6 +359,10 @@ function App() {
     }
 
     setShowDocuments(true)
+    setShowChat(false)
+    setShowUserStories(false)
+    setSelectedDocument(null)
+    setSelectedUserStory(null)
     setIsLoadingDocuments(true)
 
     try {
@@ -462,20 +466,27 @@ function App() {
         return
       }
 
-      // Refresh the document list
-      await loadDocuments()
+      // Refresh the document list and use the returned array
+      const refreshedDocuments = await loadDocumentsAndReturn()
 
-      // Display the newly generated document
+      // Prefer the freshly returned documents to find the matching one
+      let generated: Document | null = null
+
       if (data && typeof data === "object" && "id" in data) {
-        setSelectedDocument(data as Document)
-      } else {
-        // Fallback: find the latest document of this type
-        const latest = documents.find(
+        generated = data as Document
+      } else if (refreshedDocuments && refreshedDocuments.length > 0) {
+        const matches = refreshedDocuments.filter(
           (doc) => doc.document_type === documentType
         )
-        if (latest) {
-          setSelectedDocument(latest)
+        if (matches.length > 0) {
+          generated = matches.reduce((latest, current) =>
+            current.version > latest.version ? current : latest
+          )
         }
+      }
+
+      if (generated) {
+        setSelectedDocument(generated)
       }
 
       alert(`${documentType} generated successfully!`)
@@ -484,6 +495,105 @@ function App() {
       alert("Could not connect to backend")
     } finally {
       setIsGeneratingDocument(false)
+    }
+  }
+
+  const loadDocumentsAndReturn = async (): Promise<Document[] | null> => {
+    if (!selectedProject) {
+      return null
+    }
+
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      return null
+    }
+
+    setIsLoadingDocuments(true)
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/projects/${selectedProject.id}/documents`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        alert(data.detail || "Could not load documents")
+        return null
+      }
+
+      setDocuments(data)
+      return data as Document[]
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
+      return null
+    } finally {
+      setIsLoadingDocuments(false)
+    }
+  }
+
+  const downloadDocument = async (format: "pdf" | "word") => {
+    if (!selectedProject || !selectedDocument) {
+      return
+    }
+
+    const token = localStorage.getItem("access_token")
+
+    if (!token) {
+      alert("Please login first")
+      return
+    }
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/projects/${selectedProject.id}/documents/${selectedDocument.id}/export/${format}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      if (!response.ok) {
+        let errorMessage = "Download failed"
+
+        try {
+          const data = await response.json()
+          errorMessage = data.detail || errorMessage
+        } catch (error) {
+          console.error(error)
+        }
+
+        alert(errorMessage)
+        return
+      }
+
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+
+      const link = document.createElement("a")
+      link.href = url
+
+      const extension = format === "pdf" ? "pdf" : "docx"
+
+      link.download =
+        `${selectedDocument.document_type}_v${selectedDocument.version}.${extension}`
+
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+
+      window.URL.revokeObjectURL(url)
+    } catch (error) {
+      console.error(error)
+      alert("Could not connect to backend")
     }
   }
 
@@ -527,7 +637,6 @@ function App() {
         allStories = []
       }
 
-      // Filter so only stories for the selected project are shown
       const filteredStories = allStories.filter(
         (story) => story.project_id === selectedProject.id
       )
@@ -543,6 +652,7 @@ function App() {
 
   const handleOpenUserStories = async () => {
     if (!selectedProject) {
+      alert("Please open a project first")
       return
     }
 
@@ -553,8 +663,14 @@ function App() {
       return
     }
 
+    // Immediately open the section
     setShowUserStories(true)
+    setShowChat(false)
+    setShowDocuments(false)
     setSelectedUserStory(null)
+    setSelectedDocument(null)
+
+    // Load stories after opening the section
     await loadUserStories()
   }
 
@@ -591,10 +707,8 @@ function App() {
         return
       }
 
-      // Refresh the user stories list from the global endpoint
       await loadUserStories()
 
-      // Try to display a newly generated story from the POST response
       let generatedStory: UserStory | null = null
 
       if (Array.isArray(data) && data.length > 0) {
@@ -638,10 +752,13 @@ function App() {
     }
 
     setShowChat(true)
+    setShowDocuments(false)
+    setShowUserStories(false)
+    setSelectedDocument(null)
+    setSelectedUserStory(null)
     setIsLoadingChat(true)
 
     try {
-      // 1. Fetch the project's conversations
       const conversationsResponse = await fetch(
         `http://127.0.0.1:8000/projects/${selectedProject.id}/conversations`,
         {
@@ -661,7 +778,6 @@ function App() {
       let activeConversationId: number | null = null
 
       if (Array.isArray(conversationsData) && conversationsData.length > 0) {
-        // 2. Select the most recently updated conversation
         const mostRecentConversation = conversationsData.reduce(
           (latest, current) => {
             const latestTime = new Date(
@@ -676,7 +792,6 @@ function App() {
 
         activeConversationId = mostRecentConversation.id
       } else {
-        // 3. No conversations exist — create a new one
         const createResponse = await fetch(
           `http://127.0.0.1:8000/projects/${selectedProject.id}/conversations`,
           {
@@ -706,7 +821,6 @@ function App() {
 
       setConversationId(activeConversationId)
 
-      // 4. Fetch the messages for that conversation
       const messagesResponse = await fetch(
         `http://127.0.0.1:8000/projects/conversations/${activeConversationId}/messages`,
         {
@@ -975,8 +1089,9 @@ function App() {
                 </button>
 
                 <button
+                  type="button"
                   onClick={handleOpenDocuments}
-                  className="border rounded-xl p-5 text-left hover:bg-gray-50 transition"
+                  className="border rounded-xl p-5 text-left hover:shadow-md transition"
                 >
                   <h3 className="font-bold text-gray-900">
                     Documents
@@ -985,11 +1100,18 @@ function App() {
                   <p className="text-sm text-gray-500 mt-2">
                     Generate and manage project documents.
                   </p>
+
+                  <p className="text-blue-600 font-semibold text-sm mt-4">
+                    Open Documents →
+                  </p>
                 </button>
 
                 <button
                   type="button"
-                  onClick={handleOpenUserStories}
+                  onClick={() => {
+                    console.log("USER STORIES CLICKED")
+                    handleOpenUserStories()
+                  }}
                   className="border rounded-xl p-5 text-left hover:shadow-md transition"
                 >
                   <h3 className="font-bold text-gray-900">
@@ -1010,7 +1132,6 @@ function App() {
               {showChat && (
                 <div className="mt-8 bg-white border border-gray-200 rounded-xl overflow-hidden">
 
-                  {/* Chat Header */}
                   <div className="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
 
                     <div>
@@ -1033,7 +1154,6 @@ function App() {
 
                   </div>
 
-                  {/* Messages */}
                   <div className="h-[450px] overflow-y-auto p-6 space-y-4">
 
                     {isLoadingChat ? (
@@ -1091,7 +1211,6 @@ function App() {
 
                   </div>
 
-                  {/* Input */}
                   <div className="border-t p-4">
 
                     <div className="flex gap-3">
@@ -1140,7 +1259,10 @@ function App() {
 
                     <button
                       type="button"
-                      onClick={() => setShowDocuments(false)}
+                      onClick={() => {
+                        setShowDocuments(false)
+                        setSelectedDocument(null)
+                      }}
                       className="text-gray-600 font-semibold hover:underline"
                     >
                       Close
@@ -1149,7 +1271,6 @@ function App() {
 
                   <div className="p-6">
 
-                    {/* Generate Document Buttons */}
                     <div className="mb-6">
                       <h4 className="text-sm font-semibold text-gray-700 mb-3">
                         Generate Document
@@ -1159,7 +1280,7 @@ function App() {
 
                         <button
                           type="button"
-                          onClick={() => generateDocument("generate-srs", "SRS")}
+                          onClick={() => generateDocument("documents/srs", "SRS")}
                           disabled={isGeneratingDocument}
                           className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
@@ -1168,7 +1289,7 @@ function App() {
 
                         <button
                           type="button"
-                          onClick={() => generateDocument("generate-architecture", "Architecture")}
+                          onClick={() => generateDocument("documents/architecture", "Architecture")}
                           disabled={isGeneratingDocument}
                           className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
@@ -1177,7 +1298,7 @@ function App() {
 
                         <button
                           type="button"
-                          onClick={() => generateDocument("generate-database-design", "Database Design")}
+                          onClick={() => generateDocument("documents/database-design", "Database Design")}
                           disabled={isGeneratingDocument}
                           className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
@@ -1186,7 +1307,7 @@ function App() {
 
                         <button
                           type="button"
-                          onClick={() => generateDocument("generate-api-specification", "API Specification")}
+                          onClick={() => generateDocument("documents/api-specification", "API Specification")}
                           disabled={isGeneratingDocument}
                           className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
@@ -1195,7 +1316,7 @@ function App() {
 
                         <button
                           type="button"
-                          onClick={() => generateDocument("generate-ui-requirements", "UI Requirements")}
+                          onClick={() => generateDocument("documents/ui-requirements", "UI Requirements")}
                           disabled={isGeneratingDocument}
                           className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
@@ -1204,7 +1325,7 @@ function App() {
 
                         <button
                           type="button"
-                          onClick={() => generateDocument("generate-test-cases", "Test Cases")}
+                          onClick={() => generateDocument("documents/test-cases", "Test Cases")}
                           disabled={isGeneratingDocument}
                           className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
@@ -1213,7 +1334,7 @@ function App() {
 
                         <button
                           type="button"
-                          onClick={() => generateDocument("generate-risk-analysis", "Risk Analysis")}
+                          onClick={() => generateDocument("documents/risk-analysis", "Risk Analysis")}
                           disabled={isGeneratingDocument}
                           className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
@@ -1222,7 +1343,7 @@ function App() {
 
                         <button
                           type="button"
-                          onClick={() => generateDocument("generate-future-enhancements", "Future Enhancements")}
+                          onClick={() => generateDocument("documents/future-enhancements", "Future Enhancements")}
                           disabled={isGeneratingDocument}
                           className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
@@ -1238,7 +1359,6 @@ function App() {
                       )}
                     </div>
 
-                    {/* Document List */}
                     {isLoadingDocuments ? (
                       <p className="text-gray-500 text-center py-10">
                         Loading documents...
@@ -1279,7 +1399,6 @@ function App() {
                       </div>
                     )}
 
-                    {/* Selected Document Viewer */}
                     {selectedDocument && (
                       <div className="mt-6 border-t pt-6">
                         <div className="flex justify-between items-center mb-3">
@@ -1289,13 +1408,34 @@ function App() {
                               (v{selectedDocument.version})
                             </span>
                           </h4>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedDocument(null)}
-                            className="text-gray-600 text-sm font-semibold hover:underline"
-                          >
-                            Close
-                          </button>
+
+                          <div className="flex items-center gap-2">
+
+                            <button
+                              type="button"
+                              onClick={() => downloadDocument("pdf")}
+                              className="bg-red-600 text-white text-sm font-semibold px-3 py-1.5 rounded-lg hover:bg-red-700"
+                            >
+                              Download PDF
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => downloadDocument("word")}
+                              className="bg-blue-600 text-white text-sm font-semibold px-3 py-1.5 rounded-lg hover:bg-blue-700"
+                            >
+                              Download Word
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDocument(null)}
+                              className="text-gray-600 text-sm font-semibold hover:underline"
+                            >
+                              Close
+                            </button>
+
+                          </div>
                         </div>
                         <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 max-h-[400px] overflow-y-auto">
                           <p className="text-sm text-gray-800 whitespace-pre-wrap">
@@ -1329,7 +1469,6 @@ function App() {
 
                   <div className="p-6">
 
-                    {/* Generate User Stories Button */}
                     <div className="mb-6 flex items-center gap-4">
                       <button
                         type="button"
@@ -1352,7 +1491,6 @@ function App() {
                       </button>
                     </div>
 
-                    {/* User Story List */}
                     {isLoadingUserStories ? (
                       <p className="text-gray-500 text-center py-10">
                         Loading User Stories...
@@ -1412,7 +1550,6 @@ function App() {
                       </div>
                     )}
 
-                    {/* Selected User Story Viewer */}
                     {selectedUserStory && (
                       <div className="mt-6 border-t pt-6">
                         <div className="flex justify-between items-center mb-4">

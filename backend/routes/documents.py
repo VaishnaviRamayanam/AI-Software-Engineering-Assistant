@@ -1,6 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
+from fastapi.responses import StreamingResponse
 
+from services.document_export import (
+    export_to_word,
+    export_to_pdf,
+)
 from database import get_db
 
 from models.project import Project
@@ -351,11 +356,12 @@ def generate_document(
     # --------------------------------------------------------
 
     result = generate_project_response(
-        db=db,
-        query=query,
-        project_context=get_project_context(project)
-    )
-
+    db=db,
+    query=query,
+    project_context=get_project_context(project),
+    application_type="application"
+)
+  
     content = result["answer"]
 
     # --------------------------------------------------------
@@ -580,4 +586,107 @@ def generate_future_enhancements(
         project_id=project_id,
         db=db,
         current_user=current_user
+    )
+# ============================================================
+# DOCUMENT EXPORT - WORD
+# ============================================================
+
+@router.get(
+    "/{project_id}/documents/{document_id}/export/word"
+)
+def export_document_word(
+    project_id: int,
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    project = get_owned_project(
+        project_id,
+        db,
+        current_user
+    )
+
+    document = (
+        db.query(Document)
+        .filter(
+            Document.id == document_id,
+            Document.project_id == project.id
+        )
+        .first()
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found"
+        )
+
+    file_stream = export_to_word(document)
+
+    filename = (
+        f"{document.document_type.lower()}"
+        f"_v{document.version}.docx"
+    )
+
+    return StreamingResponse(
+        file_stream,
+        media_type=(
+            "application/vnd.openxmlformats-officedocument."
+            "wordprocessingml.document"
+        ),
+        headers={
+            "Content-Disposition":
+                f'attachment; filename="{filename}"'
+        }
+    )
+
+
+# ============================================================
+# DOCUMENT EXPORT - PDF
+# ============================================================
+
+@router.get(
+    "/{project_id}/documents/{document_id}/export/pdf"
+)
+def export_document_pdf(
+    project_id: int,
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    project = get_owned_project(
+        project_id,
+        db,
+        current_user
+    )
+
+    document = (
+        db.query(Document)
+        .filter(
+            Document.id == document_id,
+            Document.project_id == project.id
+        )
+        .first()
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found"
+        )
+
+    file_stream = export_to_pdf(document)
+
+    filename = (
+        f"{document.document_type.lower()}"
+        f"_v{document.version}.pdf"
+    )
+
+    return StreamingResponse(
+        file_stream,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition":
+                f'attachment; filename="{filename}"'
+        }
     )

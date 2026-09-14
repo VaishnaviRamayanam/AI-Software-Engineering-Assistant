@@ -14,3 +14,7 @@ langchain-postgres
 pgvector
 sentence-transformers
 PyJWT
+
+python-docx
+reportlab
+python-docx

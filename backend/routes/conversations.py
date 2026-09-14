@@ -170,11 +170,16 @@ Project status: {project.status}
     from rag.generation import generate_project_response
 
     result = generate_project_response(
-        db=db,
-        query=message.content,
-        history=history,
-        project_context=project_context
+    db=db,
+    query=message.content,
+    history=history,
+    project_context=project_context,
+    application_type=(
+        "application"
+        if len(previous_messages) <= 1
+        else "feature"
     )
+)
 
     # Save Gemini's response
     assistant_message = Message(
